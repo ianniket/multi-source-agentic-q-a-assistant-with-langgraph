@@ -1,0 +1,17 @@
+langgraph
+langchain
+langchain-groq
+langchain-community
+langchain-experimental
+langchain-chroma
+langchain-huggingface
+fastapi
+uvicorn
+pydantic
+streamlit
+pandas
+psycopg2-binary
+python-dotenv
+requests
+sentence-transformers
+uvicorn
