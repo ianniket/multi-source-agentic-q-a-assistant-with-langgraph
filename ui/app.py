@@ -1,152 +1,135 @@
+"""
+ui/app.py  —  Streamlit UI for the Unified AI Assistant
+Uses the new autonomous agent stack (MCP SSE + create_react_agent)
+"""
+
 import os
 import sys
 import streamlit as st
 import uuid
 
-# Ensure project root is on PYTHONPATH
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-# Import supervisor (router)
-from langgraph_supervisor_real import run_supervisor
+from agents.supervisor_agent import run_supervisor_sync   # ← new autonomous path
 
-# Streamlit Page Config
-st.set_page_config(
-    page_title="Unified AI Assistant",
-    layout="wide"
-)
+# ── Page config ────────────────────────────────────────────────────────────────
+st.set_page_config(page_title="Unified AI Assistant", layout="wide")
 
-# Initialize session state for conversation history
-if "conversation_history" not in st.session_state:
-    st.session_state.conversation_history = []
-
+# ── Session state ──────────────────────────────────────────────────────────────
+if "history" not in st.session_state:
+    st.session_state.history = []
 if "thread_id" not in st.session_state:
     st.session_state.thread_id = str(uuid.uuid4())
 
-# UI Header
+# ── Header ─────────────────────────────────────────────────────────────────────
 st.title("🤖 Unified AI Assistant")
-st.caption("Sales (SQL) + Biomedical (PubMed RAG) with Conversation Memory")
-
+st.caption("Sales (SQL via Northwind) · Biomedical (PubMed RAG) — fully autonomous agents")
 st.divider()
 
-# Sidebar for conversation controls
+# ── Sidebar ────────────────────────────────────────────────────────────────────
 with st.sidebar:
-    st.subheader("💬 Conversation Controls")
+    st.subheader("💬 Conversation")
     if st.button("🔄 New Conversation"):
+        st.session_state.history = []
         st.session_state.thread_id = str(uuid.uuid4())
-        st.session_state.conversation_history = []
         st.rerun()
-    
-    st.caption(f"Thread ID: {st.session_state.thread_id[:8]}...")
+    st.caption(f"Thread: {st.session_state.thread_id[:8]}…")
 
-# Single Input (IMPORTANT: unique key)
+    st.divider()
+    st.markdown(
+        "**How it works**\n\n"
+        "1. Supervisor routes your question\n"
+        "2. SQL agent: MCP SSE → validate → execute\n"
+        "3. RAG agent: MCP SSE → retrieve → summarise\n\n"
+        "_No routing is hardcoded — the LLM decides._"
+    )
+
+# ── Input ──────────────────────────────────────────────────────────────────────
 question = st.text_input(
-    "Ask your question (Sales or Biomedical):",
-    key="unified_question_input"
+    "Ask a question (Sales or Biomedical):",
+    key="question_input",
+    placeholder="e.g. top 5 customers by revenue  |  symptoms of diabetes",
 )
 
-# Submit Button
-if st.button("Submit", key="submit_unified"):
+if st.button("Submit", key="submit_btn"):
     if not question.strip():
         st.warning("Please enter a question.")
     else:
-        with st.spinner("Thinking..."):
+        with st.spinner("🤔 Agent thinking…"):
             try:
-                result = run_supervisor(question, thread_id=st.session_state.thread_id)
-                
-                # Debug: Print what we received
-                print(f"🔍 Result keys: {result.keys()}")
-                print(f"🔍 SQL: {result.get('sql')}")
-                print(f"🔍 Rows type: {type(result.get('rows'))}")
-                print(f"🔍 Rows: {result.get('rows')}")
-                print(f"🔍 Citation: {result.get('citation')}")
-                
-                # Add to conversation history
-                st.session_state.conversation_history.append({
+                result = run_supervisor_sync(question, thread_id=st.session_state.thread_id)
+
+                st.session_state.history.append({
                     "question": question,
-                    "answer": result.get("answer", "No answer returned"),
-                    "source": result.get("source", "unknown"),
-                    "sql": result.get("sql"),
-                    "rows": result.get("rows"),
-                    "citation": result.get("citation")
+                    "thought":  result.get("thought", ""),
+                    "answer":   result.get("answer", "No answer"),
+                    "source":   result.get("source", "unknown"),
+                    "sql":      result.get("sql"),
+                    "rows":     result.get("rows"),
+                    "citation": result.get("citation"),
                 })
 
+            except ConnectionRefusedError:
+                st.error(
+                    "⚠️ **MCP Server not running.**\n\n"
+                    "Start the servers first:\n"
+                    "```\n"
+                    "python mcp_server/sql_mcp_server.py   # port 8000\n"
+                    "python mcp_server/rag_mcp_server.py   # port 8080\n"
+                    "```"
+                )
             except Exception as e:
-                error_msg = str(e)
-                if "RESOURCE_EXHAUSTED" in error_msg or "quota" in error_msg.lower():
-                    st.error("⚠️ **API Quota Exceeded**")
-                    st.warning("You've reached the Gemini API free tier limit (20 requests/day). Please wait ~1 minute and try again, or use a different API key.")
-                else:
-                    st.error("An error occurred")
-                    st.exception(e)
+                st.error("An error occurred")
+                st.exception(e)
 
-# Display conversation history
+# ── Conversation history ───────────────────────────────────────────────────────
 st.divider()
 st.subheader("📜 Conversation History")
 
-if st.session_state.conversation_history:
-    for i, entry in enumerate(reversed(st.session_state.conversation_history)):
-        with st.container():
-            st.markdown(f"### 💬 Turn {len(st.session_state.conversation_history) - i}")
-            
-            # Question
-            st.markdown(f"**❓ Question:** {entry['question']}")
-            
-            # Answer
-            st.markdown(f"**✅ Answer:** {entry['answer']}")
-            
-            # Source
-            st.markdown(f"**📍 Source:** `{entry['source']}`")
-            
-            # Citation Details
-            citation = entry.get('citation')
-            
-            # For RAG responses, show PDF sources prominently
-            if entry.get('source') == 'pubmed_rag' and citation:
-                if citation.get('type') == 'rag':
-                    st.markdown("---")
-                    st.markdown("**📚 Sources from PDFs:**")
-                    st.markdown(f"*Retrieved {citation.get('chunks_retrieved', 0)} relevant chunks*")
-                    
-                    chunks = citation.get('chunks', [])
-                    if chunks:
-                        for idx, chunk in enumerate(chunks, 1):
-                            pdf_name = chunk.get('metadata', {}).get('source', 'Unknown PDF')
-                            # Extract just the filename from the path
-                            if '\\' in pdf_name:
-                                pdf_name = pdf_name.split('\\')[-1]
-                            
-                            with st.expander(f"📄 Source {idx}: {pdf_name}", expanded=(idx==1)):
-                                st.markdown(chunk.get('content', 'No content'))
-                                if chunk.get('metadata'):
-                                    st.caption(f"**File:** {chunk['metadata'].get('source', 'Unknown')}")
-                                    if 'page' in chunk['metadata']:
-                                        st.caption(f"**Page:** {chunk['metadata']['page']}")
-                    else:
-                        st.warning("No citation chunks found")
-            
-            # For SQL, keep in expander
-            elif citation and citation.get('type') == 'sql':
-                with st.expander("📚 View Citation Details"):
-                    st.markdown("**Database:** " + citation.get('database', 'Unknown'))
-                    st.markdown(f"**Rows Retrieved:** {citation.get('row_count', 0)}")
-                    if citation.get('query'):
-                        st.markdown("**SQL Query:**")
-                        st.code(citation['query'], language="sql")
-
-            
-            # SQL Query (always show for SQL source)
-            if entry.get('source') == 'northwind_sql' and entry.get('sql'):
-                st.markdown("**🔍 Generated SQL:**")
-            
-            # Query Results (always show if available)
-            if entry.get('rows'):
-                st.markdown("**📊 Query Results:**")
-                st.dataframe(entry['rows'], use_container_width=True)
-            
-            st.divider()
+if not st.session_state.history:
+    st.info("No conversation yet. Ask a question above.")
 else:
-    st.info("No conversation history yet. Ask a question to get started!")
+    for i, entry in enumerate(reversed(st.session_state.history)):
+        turn = len(st.session_state.history) - i
+        with st.container():
+            st.markdown(f"### 💬 Turn {turn}")
+            st.markdown(f"**❓ Question:** {entry['question']}")
 
-st.caption("Built with LangGraph + Streamlit + Gemini + PostgreSQL + ChromaDB")
+            if entry.get("thought"):
+                st.info(f"🧠 **Supervisor Reasoning:** {entry['thought']}")
+
+            st.markdown(f"**✅ Answer:** {entry['answer']}")
+            st.markdown(f"**📍 Source:** `{entry['source']}`")
+
+            # ── SQL details ────────────────────────────────────────────────────
+            if entry["source"] == "northwind_sql":
+                if entry.get("sql"):
+                    with st.expander("🔍 Generated SQL"):
+                        st.code(entry["sql"], language="sql")
+                if entry.get("rows"):
+                    import pandas as pd
+                    st.markdown("**📊 Query Results:**")
+                    st.dataframe(pd.DataFrame(entry["rows"]), use_container_width=True)
+
+            # ── RAG sources ────────────────────────────────────────────────────
+            elif entry["source"] == "pubmed_rag":
+                citation = entry.get("citation") or {}
+                chunks = citation.get("chunks", [])
+                if chunks:
+                    st.markdown(
+                        f"**📚 Retrieved {citation.get('chunks_retrieved', len(chunks))} chunks from PubMed**"
+                    )
+                    for idx, chunk in enumerate(chunks, 1):
+                        content = chunk.get("content", "") if isinstance(chunk, dict) else chunk
+                        meta    = chunk.get("metadata", {}) if isinstance(chunk, dict) else {}
+                        source  = meta.get("source", "Unknown")
+                        if "/" in source or "\\" in source:
+                            source = source.split("/")[-1].split("\\")[-1]
+                        with st.expander(f"📄 Chunk {idx}: {source}", expanded=(idx == 1)):
+                            st.markdown(content)
+
+            st.divider()
+
+st.caption("Built with LangGraph · LangChain · MCP (SSE) · Groq · PostgreSQL · ChromaDB")
