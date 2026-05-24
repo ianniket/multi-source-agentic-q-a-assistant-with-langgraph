@@ -73,7 +73,17 @@ DB_NAME=northwind
 CHROMA_DB_PATH=chroma_db
 ```
 
-### 3. Start (3 terminals)
+### 3. Build the Vector Index (first-time only)
+
+> `chroma_db/` is excluded from git (it's a large binary file). Build it locally once before running:
+
+```powershell
+python mcp_server/rag_mcp_server.py --build-index
+```
+
+Or if the server auto-builds on first run, just proceed to Step 4 — it will create `chroma_db/` automatically.
+
+### 4. Start (3 terminals)
 
 **Terminal 1 — SQL MCP Server**
 ```powershell
@@ -131,7 +141,7 @@ multi_source_agent/
 │   └── db_connect.py        ← PostgreSQL connection
 ├── ui/
 │   └── app.py               ← Streamlit chat interface
-├── chroma_db/               ← Pre-built PubMed vector index
+├── chroma_db/               ← Pre-built PubMed vector index (gitignored — generated on first run)
 ├── architecture_diagram.png ← System architecture diagram
 ├── requirements.txt
 └── .env

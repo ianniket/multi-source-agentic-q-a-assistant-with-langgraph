@@ -1,9 +1,19 @@
 venv/
 extra/
 .env
+.env.*
+*.env
+!.env.example
 __pycache__/
 *.pyc
 .ipynb_checkpoints/
 .DS_Store
+Thumbs.db
+desktop.ini
+
+# Local vector database - do not commit (regenerated locally)
+chroma_db/
+*.sqlite3
+
 BEGINNER_TECH_GUIDE.md
 PROJECT_STRUCTURE_GUIDE.md
